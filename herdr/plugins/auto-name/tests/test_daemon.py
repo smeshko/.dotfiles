@@ -6,7 +6,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from autoname import Daemon, read_events, session_state_dir  # noqa: E402
+from autoname import ApiError, Daemon, read_events, session_state_dir  # noqa: E402
 from ownership import Ownership  # noqa: E402
 
 
@@ -34,6 +34,8 @@ class FakeClient:
 
     def process_info(self, pane_id):
         self.polls.append(pane_id)
+        if pane_id not in self.panes:
+            raise ApiError("pane.process_info", {"code": "pane_not_found", "message": "pane not found"})
         return self.procs.get(pane_id, {"shell_pid": 1, "foreground_processes": []})
 
     def rename_pane(self, pane_id, label):
@@ -137,6 +139,34 @@ class DaemonTest(unittest.TestCase):
         self.assertIsNone(self.own.recorded("pane", "p1"))
         self.assertIsNone(self.own.recorded("pane", "p2"))
         self.assertEqual(self.own.recorded("pane", "p3"), "npm dev")
+
+    def test_workspace_close_forgets_its_tabs_and_panes(self):
+        # herdr sends no tab_closed or pane_closed for a closed workspace.
+        for pane in self.client.panes.values():
+            pane["workspace_id"] = "w1" if pane["tab_id"] == "t1" else "w2"
+        for tab in self.client.tabs.values():
+            tab["workspace_id"] = "w1" if tab["tab_id"] == "t1" else "w2"
+        self.daemon.snapshot()
+        self.daemon.tick(100.0)
+        for pane_id in ("p1", "p2"):
+            del self.client.panes[pane_id]
+        del self.client.tabs["t1"]
+        self.daemon.handle({"type": "workspace_closed", "workspace_id": "w1"})
+        self.client.polls.clear()
+        self.daemon.tick(110.0)
+        self.assertEqual(self.client.polls, ["p3"])
+        self.assertIsNone(self.own.recorded("pane", "p2"))
+        self.assertIsNone(self.own.recorded("tab", "t1"))
+        self.assertEqual(self.own.recorded("pane", "p3"), "npm dev")
+
+    def test_pane_herdr_no_longer_has_is_polled_once_then_forgotten(self):
+        self.daemon.tick(100.0)
+        del self.client.panes["p2"]  # closed without any event
+        self.client.polls.clear()
+        self.daemon.tick(110.0)
+        self.daemon.tick(120.0)
+        self.assertEqual(self.client.polls.count("p2"), 1)
+        self.assertIsNone(self.own.recorded("pane", "p2"))
 
     def test_snapshot_prunes_unknown_ids(self):
         self.own.record("tab", "gone", "x")

@@ -44,7 +44,7 @@ TICK = 1.0
 DEBOUNCE = 2.0
 POLL = 2.0
 EVENTS = ["pane.created", "pane.closed", "pane.updated", "pane.moved", "pane.agent_detected",
-          "tab.created", "tab.closed", "tab.renamed"]
+          "tab.created", "tab.closed", "tab.renamed", "workspace.closed"]
 
 
 def state_path(name):
@@ -53,6 +53,14 @@ def state_path(name):
 
 def log(line):
     print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {line}", flush=True)
+
+
+class ApiError(RuntimeError):
+    """An error response from herdr; code is its machine-readable kind."""
+
+    def __init__(self, method, error):
+        super().__init__(f"{method}: {json.dumps(error)}")
+        self.code = error.get("code") if isinstance(error, dict) else None
 
 
 def request(method, params):
@@ -69,7 +77,7 @@ def request(method, params):
     s.close()
     resp = json.loads(buf.decode().split("\n", 1)[0])
     if "error" in resp:
-        raise RuntimeError(f"{method}: {json.dumps(resp['error'])}")
+        raise ApiError(method, resp["error"])
     return resp["result"]
 
 
@@ -153,10 +161,7 @@ class Daemon:
         elif kind == "pane_agent_detected":
             self.mark_pane(self.client.get_pane(event["pane_id"]))
         elif kind == "pane_closed":
-            tab_id = self.panes.get(event["pane_id"], {}).get("tab_id")
-            self.drop_pane(event["pane_id"])
-            if tab_id in self.tabs:
-                self.dirty_tabs.add(tab_id)
+            self.close_pane(event["pane_id"])
         elif kind == "tab_created":
             self.tabs[event["tab"]["tab_id"]] = event["tab"]
             self.dirty_tabs.add(event["tab"]["tab_id"])
@@ -164,12 +169,27 @@ class Daemon:
             self.tabs.setdefault(event["tab_id"], {"tab_id": event["tab_id"]})["label"] = event["label"]
             self.dirty_tabs.add(event["tab_id"])
         elif kind == "tab_closed":
-            # Its panes close with it, without pane_closed events.
-            for pane_id in [p for p, info in self.panes.items() if info.get("tab_id") == event["tab_id"]]:
+            self.drop_tab(event["tab_id"])
+        elif kind == "workspace_closed":
+            # Its tabs and panes close with it, without events of their own.
+            for tab_id in [t for t, info in self.tabs.items() if info.get("workspace_id") == event["workspace_id"]]:
+                self.drop_tab(tab_id)
+            for pane_id in [p for p, info in self.panes.items() if info.get("workspace_id") == event["workspace_id"]]:
                 self.drop_pane(pane_id)
-            self.tabs.pop(event["tab_id"], None)
-            self.dirty_tabs.discard(event["tab_id"])
-            self.own.forget("tab", event["tab_id"])
+
+    def close_pane(self, pane_id):
+        tab_id = self.panes.get(pane_id, {}).get("tab_id")
+        self.drop_pane(pane_id)
+        if tab_id in self.tabs:
+            self.dirty_tabs.add(tab_id)
+
+    def drop_tab(self, tab_id):
+        # Its panes close with it, without pane_closed events.
+        for pane_id in [p for p, info in self.panes.items() if info.get("tab_id") == tab_id]:
+            self.drop_pane(pane_id)
+        self.tabs.pop(tab_id, None)
+        self.dirty_tabs.discard(tab_id)
+        self.own.forget("tab", tab_id)
 
     def drop_pane(self, pane_id):
         for table in (self.panes, self.procs, self.names, self.polled):
@@ -200,7 +220,12 @@ class Daemon:
             try:
                 self.procs[pane_id] = self.client.process_info(pane_id)
             except Exception as exc:
-                self.log(f"process_info {pane_id}: {exc}")
+                if getattr(exc, "code", None) == "pane_not_found":
+                    # Closed without an event reaching us: stop polling it.
+                    self.log(f"pane {pane_id} is gone, forgetting it")
+                    self.close_pane(pane_id)
+                else:
+                    self.log(f"process_info {pane_id}: {exc}")
                 continue
             self.dirty_panes.add(pane_id)
 
