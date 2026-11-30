@@ -8,6 +8,9 @@ MAX_WORDS = 2
 FILLER = {"a", "an", "the", "for", "of", "to", "in", "on", "at", "with", "and", "this", "that", "my", "from"}
 SHELLS = {"zsh", "bash", "sh", "fish"}
 GENERIC_TITLES = {"", "claude code"}
+# Pi titles its terminal `π - <folder>`, or `π - <session name> - <folder>` once
+# the session is named; `pi` replaces `π` under a custom config name.
+PI_TITLE_PREFIXES = ("π - ", "pi - ")
 # `npm run dev` → `npm dev`
 RUNNERS = {"npm", "pnpm", "yarn", "bun"}
 # Shown as the script's basename, or `<tool> <module>` with -m.
@@ -71,6 +74,9 @@ def pane_name(pane, procs):
     agent = pane.get("agent")
     if agent:
         title = (pane.get("terminal_title_stripped") or "").strip()
+        if agent == "pi" and title.startswith(PI_TITLE_PREFIXES):
+            # Keep the session name only; without one the title is generic.
+            title = title.split(" - ", 1)[1].rpartition(" - ")[0].strip()
         if title.lower() in GENERIC_TITLES | {agent.lower()}:
             folder = folder_name(cwd)
             pair = f"{agent} · {folder}"

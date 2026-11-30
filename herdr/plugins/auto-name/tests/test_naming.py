@@ -33,6 +33,26 @@ class AgentPaneTest(unittest.TestCase):
         pane = {"agent": "codex", "terminal_title_stripped": "", "cwd": "/src/api"}
         self.assertEqual(pane_name(pane, None), "codex · api")
 
+    def test_pi_title_without_session_name_is_generic(self):
+        for title in ["π - sail", "pi - sail"]:
+            pane = {"agent": "pi", "terminal_title_stripped": title, "foreground_cwd": "/src/sail"}
+            self.assertEqual(pane_name(pane, None), "pi · sail", title)
+        pane = {"agent": "pi", "terminal_title_stripped": "π - yasla-finance", "cwd": "/src/yasla-finance"}
+        self.assertEqual(pane_name(pane, None), "yasla-finance")
+
+    def test_pi_title_uses_session_name(self):
+        cases = [
+            ("π - Budget import fixes - yasla-finance", "budget import"),
+            ("π - phase 2 - cleanup - sail", "phase 2"),
+        ]
+        for title, want in cases:
+            pane = {"agent": "pi", "terminal_title_stripped": title, "cwd": "/src/sail"}
+            self.assertEqual(pane_name(pane, None), want, title)
+
+    def test_pi_prefix_is_kept_for_other_agents(self):
+        pane = {"agent": "claude", "terminal_title_stripped": "π - estimate digits", "cwd": "/src/sail"}
+        self.assertEqual(pane_name(pane, None), "π -")
+
     def test_description_keeps_two_words_without_filler(self):
         cases = [
             ("Sail workflows for this repo", "sail workflows"),

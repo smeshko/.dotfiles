@@ -5,6 +5,7 @@ A herdr plugin that names tabs and panes after what they run and keeps the names
 ## What it names
 
 - **Agent pane**: the first two words of the agent's session description, lowercased and without filler words: `Sail workflows for this repo` becomes `sail workflows`. A generic or empty title becomes `claude · <folder>`, or just the folder when that is too long.
+- **Pi pane**: pi titles its terminal `π - <folder>`, so it is named `pi · <folder>` (or the folder) until the session is named with `/name`; then the session name is used like any other description.
 - **Shell pane running a command**: the command without its flags, e.g. `nvim plan.md`, `npm dev`, `http.server`, `build.py`, `ssh prod`.
 - **Idle shell**: its folder name, or `~` for home.
 - **Tab**: the name of its first pane in layout order.
