@@ -11,6 +11,10 @@
     "railway": {
       "type": "http",
       "url": "https://mcp.railway.com"
+    },
+    "telemetrydeck": {
+      "type": "http",
+      "url": "https://mcp.telemetrydeckapi.com/"
     }
   }
 }
