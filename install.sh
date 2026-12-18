@@ -119,6 +119,13 @@ if [ "$OS" = darwin ] && [ "$SKIP_PACKAGES" != 1 ]; then
     [ -n "$BREW" ] || { [ -x "$b" ] && BREW="$b"; }
   done
   [ -n "$BREW" ] || die "Homebrew missing. Install it from https://brew.sh, then re-run."
+  # Put brew and what it installs (fnm, herdr, python3, ...) on PATH for the rest of this run.
+  eval "$("$BREW" shellenv)"
+  # Homebrew refuses formulae from untrusted third-party taps. Trust exactly the tap formulae the
+  # Brewfile names (brew "<user>/<tap>/<formula>"), not whole taps.
+  while read -r f; do
+    "$BREW" trust --formula "$f" >/dev/null
+  done < <(sed -nE 's/^brew "([^"/]+\/[^"/]+\/[^"/]+)".*/\1/p' "$DOTFILES/Brewfile")
   if "$BREW" bundle check --no-upgrade --file="$DOTFILES/Brewfile" >/dev/null 2>&1; then
     note "Brewfile: satisfied"
   else
@@ -354,6 +361,25 @@ if [ ! -e "$PI_PERSONAL/settings.json" ]; then
   note "seeded $PI_PERSONAL/settings.json"
 fi
 link "$PI_DEV/pi-personal/AGENTS.md" "$PI_PERSONAL/AGENTS.md"
+# MCP servers from agents/mcp.json: add the missing ones to the profile's mcp.json (pi's built-in MCP
+# reads <agentDir>/mcp.json). Not a symlink and not `pi mcp add` (which replaces entries): /mcp saves
+# enabled/exposure changes into this file. Sign in with: pii mcp login <name>
+python3 - "$DOTFILES/agents/mcp.json" "$PI_PERSONAL/mcp.json" <<'PY'
+import json, os, sys
+servers = json.load(open(sys.argv[1]))["mcpServers"]
+path = sys.argv[2]
+cfg = json.load(open(path)) if os.path.exists(path) else {"$schema": "https://pi.dev/schemas/mcp.schema.json"}
+have = cfg.setdefault("mcpServers", {})
+add = [n for n in servers if n not in have]
+if add:
+    for n in add:
+        have[n] = servers[n]
+    with open(path, "w") as f:
+        json.dump(cfg, f, indent=2)
+        f.write("\n")
+    for n in add:
+        print(f"    added pi MCP server {n} (log in with: pii mcp login {n})")
+PY
 # The launcher now lives in bin/.
 [ -L "$HOME/.local/bin/pii" ] || retire "$HOME/.local/bin/pii"
 

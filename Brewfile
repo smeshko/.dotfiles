@@ -11,6 +11,7 @@ brew "herdr"
 brew "jq"
 brew "just"
 brew "ripgrep"
+brew "python"   # install.sh needs 3.11+ (tomllib); macOS ships 3.9
 brew "uv"
 brew "zoxide"
 
