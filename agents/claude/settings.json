@@ -9,7 +9,7 @@
       "mcp__pencil"
     ]
   },
-  "model": "sonnet",
+  "model": "opus",
   "hooks": {
     "PreToolUse": [
       {
@@ -131,7 +131,7 @@
   "skipWorkflowUsageWarning": true,
   "theme": "auto",
   "switchModelsOnFlag": false,
+  "crossSessionInbound": "accept",
   "autoUploadSessions": true,
-  "agentPushNotifEnabled": true,
-  "crossSessionInbound": "accept"
+  "agentPushNotifEnabled": true
 }
