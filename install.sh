@@ -267,6 +267,12 @@ fi
 retire "$HOME/.agents/skills/find-skills"
 retire "$HOME/.claude/skills/find-skills"
 retire "$HOME/.codex/skills/drive-screen"
+# Retired: the plan pipeline, kept in archive/skills/.
+for dir in "$DOTFILES"/archive/skills/*/; do
+  s="$(basename "$dir")"
+  retire "$HOME/.agents/skills/$s"
+  retire "$HOME/.claude/skills/$s"
+done
 
 # --- agents: claude --------------------------------------------------------------------------
 say "claude"

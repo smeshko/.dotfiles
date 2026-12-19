@@ -34,15 +34,7 @@ The script prints, in order:
 
 **If `PUSH STATUS` is `behind-remote` or `diverged`, hand back:** the user reconciles (pull/rebase) before the PR opens.
 
-**Before anything is pushed, check the tests:**
-
-```bash
-python3 ~/.claude/skills/tdd-plan/scripts/check_tests.py --final
-```
-
-`tdd=none` → not a TDD plan; carry on. `violations=0` → carry on, keeping its `amendments` list for Step 2. Any violation → hand back with it: a test changed outside a sticker deletion or an approved amendment, or a sticker is still pending.
-
-**If `EXISTING PR` is not `(none)`:** check `gh pr view <url> --json isDraft`. If it's a draft for this branch (`tdd-plan` opens one per TDD plan), this skill's job is to *finish* it — push the local commits (`git push`), compose the real title/body (Step 2), apply with `gh pr edit <number> --title ... --body ...`, then flip with `gh pr ready <number>`, skipping Step 3. If it's a non-draft PR, stop and report the URL — don't create a duplicate.
+**If `EXISTING PR` is not `(none)`:** check `gh pr view <url> --json isDraft`. If it's a draft for this branch, this skill's job is to *finish* it — push the local commits (`git push`), compose the real title/body (Step 2), apply with `gh pr edit <number> --title ... --body ...`, then flip with `gh pr ready <number>`, skipping Step 3. If it's a non-draft PR, stop and report the URL — don't create a duplicate.
 
 ### Step 2: Compose title and body
 
@@ -55,9 +47,7 @@ python3 ~/.claude/skills/tdd-plan/scripts/check_tests.py --final
 1. If the repo has a PR template at `.github/pull_request_template.md` (or `.github/PULL_REQUEST_TEMPLATE.md`), read it and fill it in.
 2. Otherwise, use the bundled template at `~/.claude/skills/create-pr/references/pr_template.md` (Summary + Test plan are required; Screenshots / Related / Breaking changes are optional — delete unused sections).
 
-**Plan artifacts:** if the branch implements a plan whose dir carries `VALIDATION.md` and/or `REVIEW.md` (written by `validate-plan` / `review-plan`), paste each into its own body section (`## Plan validation`, `## Adversarial review`), and surface their `defer` items as a Known limitations / Follow-ups list. On a TDD plan, add a `## Test amendments` section listing each amend commit from the test check (sha + subject), or `None — the tests merged as tdd-plan wrote them.`
-
-**Linear linking** (see `~/.claude/skills/shared/linear-integration.md`): with a `LINEAR ISSUE` id resolved, put it in the two places Linear reads a PR — the title and the body. Linear ignores ids in PR comments, and a bare id in the body links nothing.
+**Linear linking:** with a `LINEAR ISSUE` id resolved, put it in the two places Linear reads a PR — the title and the body. Linear ignores ids in PR comments, and a bare id in the body links nothing.
 
 - **Title:** end it with ` (<ID>)`, e.g. `feat(auth): add login (ABC-45)`.
 - **Body:** `Closes <ID>` on its own line, in the Summary or the Related section — the closing magic word moves the issue to Done when the PR merges. Use `Part of <ID>` instead when this PR leaves the issue unfinished and more PRs will follow.
@@ -89,10 +79,7 @@ Done when: the issue's attachments include the PR URL, or the miss is reported.
 ### Step 5: Report
 
 Return the PR URL and the Linear link outcome, then name the next step. If the repo runs CI on PRs, that is watching it
-(`gh pr checks <number> --watch`) — on projects where CI is
-the only build/test gate, a green run is what proves the plan's CI-pending
-acceptance criteria (see `implement-plan`); tick them on the branch before
-merging. For plan branches, `ship-plan` archives, watches CI, merges and cleans up; by hand, `archive-plan` runs before the merge.
+(`gh pr checks <number> --watch`).
 
 ## Behaviour Constraints
 
