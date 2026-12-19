@@ -4,6 +4,10 @@ theme = dark:Catppuccin Frappe,light:Raycast Light
 # Add breathing room on the left and right edges
 window-padding-x = 12
 
+# Left Option sends Alt, so herdr's alt+letter chords (e.g. alt+shift+r rename tab) arrive
+# as Alt instead of composed characters like ‰. Right Option still types special characters.
+macos-option-as-alt = left
+
 # Ghostty's own tab/surface chords (cmd+shift+w is the exception: herdr close space).
 keybind = cmd+shift+t=new_tab
 keybind = cmd+alt+w=close_surface
