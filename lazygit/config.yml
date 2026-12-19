@@ -13,29 +13,26 @@ gui:
   splitDiff: auto
   nerdFontsVersion: "3"
   tabWidth: 4
-
   # Narrow panes: file list on top, diff full width.
   portraitMode: auto
   portraitModeAutoMaxWidth: 110
   portraitModeAutoMinHeight: 30
-
   # Status, files (worktrees tab), branches (stash and commits tabs).
   sidePanels:
     - [status]
     - [files, worktrees]
     - [branches, stash, commits]
-
-  # One color per author. Agents commit on their own prefix.
-  branchColorPatterns:
-    "^me/": "#5fd7ff"
-    "^codex/": "#c678dd"
-    "^claude/": "#e5c07b"
-    "^grok/": "#00e5a8"
-    "^cursor/": "#61afef"
-    "^feat/": "#98c379"
-    "^fix/": "#e06c75"
-    "^main$": "#98c379"
-
+  theme:
+    # One color per author. Agents commit on their own prefix.
+    branchColorPatterns:
+      "^me/": "#5fd7ff"
+      "^codex/": "#c678dd"
+      "^claude/": "#e5c07b"
+      "^grok/": "#00e5a8"
+      "^cursor/": "#61afef"
+      "^feat/": "#98c379"
+      "^fix/": "#e06c75"
+      "^main$": "#98c379"
 git:
   log:
     showGraph: never
@@ -46,24 +43,11 @@ git:
     # Unified diff with syntax colors and line numbers. Press | to switch.
     - name: delta
       command: >-
-        delta --dark --paging=never --true-color=always --syntax-theme=TwoDark
-        --tabs=4 --relative-paths
-        --file-style="bold #abb2bf" --file-decoration-style="#3e4452 ul"
-        --hunk-header-style="line-number syntax"
-        --hunk-header-decoration-style="#3e4452 ul"
-        --hunk-header-line-number-style="#61afef"
-        --line-numbers
-        --line-numbers-left-format="{nm:>3} " --line-numbers-right-format="{np:>3} │ "
-        --line-numbers-left-style="#5c6370" --line-numbers-right-style="#5c6370"
-        --line-numbers-zero-style="#5c6370"
-        --line-numbers-minus-style="#e06c75" --line-numbers-plus-style="#98c379"
-        --minus-style="syntax #49282e" --minus-emph-style="syntax #753235"
-        --plus-style="syntax #243d2f" --plus-emph-style="syntax #2b5c37"
+        delta --dark --paging=never --true-color=always --syntax-theme=TwoDark --tabs=4 --relative-paths --file-style="bold #abb2bf" --file-decoration-style="#3e4452 ul" --hunk-header-style="line-number syntax" --hunk-header-decoration-style="#3e4452 ul" --hunk-header-line-number-style="#61afef" --line-numbers --line-numbers-left-format="{nm:>3} " --line-numbers-right-format="{np:>3} │ " --line-numbers-left-style="#5c6370" --line-numbers-right-style="#5c6370" --line-numbers-zero-style="#5c6370" --line-numbers-minus-style="#e06c75" --line-numbers-plus-style="#98c379" --minus-style="syntax #49282e" --minus-emph-style="syntax #753235" --plus-style="syntax #243d2f" --plus-emph-style="syntax #2b5c37"
     # Plain git with word-level coloring, for prose and markdown.
     - type: rawGit
       args: [--color-words]
       name: color-words
-
 # Checkout by name from the files panel. Type to filter, Enter checks out.
 customCommands:
   - key: b
@@ -77,7 +61,6 @@ customCommands:
         suggestions:
           preset: branches
     command: git checkout {{.Form.Branch | quote}}
-
   # Worktrees tab: e = Neovim, p = pi, c = claude (cyolo alias), each in a new herdr tab inside the
   # worktree's herdr workspace (script: ~/.dotfiles/bin/herdr-worktree-tab, also closes this popup).
   # O = Finder / VS Code.
@@ -109,7 +92,6 @@ customCommands:
           - name: VS Code
             value: code
     command: "{{.Form.App}} {{.SelectedWorktree.Path | quote}}"
-
 # Esc goes back in nested views. At the top level it quits, which closes the Herdr popup.
 quitOnTopLevelReturn: true
 disableStartupPopups: true
