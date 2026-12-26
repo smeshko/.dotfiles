@@ -32,7 +32,7 @@ keybind = cmd+alt+digit_8=goto_tab:8
 
 # Pass through to herdr: new tab (cmd+t), close pane/tab (cmd+w), rename tab
 # (alt+shift+r), splits (cmd+d / cmd+shift+d), goto (cmd+k, as a text macro, see below), lazygit
-# (cmd+shift+g), tabs (cmd+alt+left/right), spaces (cmd+alt+up/down),
+# (cmd+shift+g), tabs (cmd+alt+left/right), agents (cmd+alt+up/down),
 # close workspace (cmd+shift+w), switch tab 1-9 (cmd+1..9), equalize panes (cmd+ctrl+=),
 # cycle panes (cmd+[ / cmd+])
 keybind = alt+shift+r=unbind
