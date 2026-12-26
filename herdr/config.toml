@@ -82,3 +82,10 @@ key = "cmd+ctrl+="
 type = "shell"
 command = "\"$HOME/.dotfiles/bin/herdr-equalize-panes\""
 description = "Equalize panes"
+
+# Hand the focused tab and pane back to the auto-name plugin after a manual rename.
+[[keys.command]]
+key = "prefix+a"
+type = "plugin_action"
+command = "dotfiles.auto-name.resume"
+description = "Resume auto-naming"
