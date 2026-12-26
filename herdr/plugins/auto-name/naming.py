@@ -69,15 +69,26 @@ def is_shell(proc, shell_pid):
     return proc.get("pid") == shell_pid or proc.get("name", "").lstrip("-") in SHELLS
 
 
+def pane_cwd(pane):
+    return pane.get("foreground_cwd") or pane.get("cwd")
+
+
+def session_title(pane):
+    """The agent's own name for its session, or "" while the title says nothing."""
+    agent = pane.get("agent") or ""
+    title = (pane.get("terminal_title_stripped") or "").strip()
+    if agent == "pi" and title.startswith(PI_TITLE_PREFIXES):
+        # Keep the session name only; without one the title is generic.
+        title = title.split(" - ", 1)[1].rpartition(" - ")[0].strip()
+    return "" if title.lower() in GENERIC_TITLES | {agent.lower()} else title
+
+
 def pane_name(pane, procs):
-    cwd = pane.get("foreground_cwd") or pane.get("cwd")
+    cwd = pane_cwd(pane)
     agent = pane.get("agent")
     if agent:
-        title = (pane.get("terminal_title_stripped") or "").strip()
-        if agent == "pi" and title.startswith(PI_TITLE_PREFIXES):
-            # Keep the session name only; without one the title is generic.
-            title = title.split(" - ", 1)[1].rpartition(" - ")[0].strip()
-        if title.lower() in GENERIC_TITLES | {agent.lower()}:
+        title = session_title(pane)
+        if not title:
             folder = folder_name(cwd)
             pair = f"{agent} · {folder}"
             return pair if len(pair) <= LIMIT else shorten(folder)

@@ -7,6 +7,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from autoname import ApiError, Daemon, read_events, session_state_dir  # noqa: E402
+from labeler import Labeler  # noqa: E402
 from ownership import Ownership  # noqa: E402
 
 
@@ -82,11 +83,11 @@ class DaemonTest(unittest.TestCase):
         self.assertEqual(self.client.panes["p2"]["label"], "api")
         self.assertEqual(self.own.recorded("tab", "t1"), "fix queue")
 
-    def test_manual_tab_label_untouched_but_its_panes_follow(self):
+    def test_manual_tab_label_untouched_and_given_to_its_first_pane(self):
         self.daemon.tick(100.0)
         self.assertEqual(self.client.tabs["t2"]["label"], "watcher")
         self.assertNotIn(("tab", "t2", "npm dev"), self.client.renames)
-        self.assertEqual(self.client.panes["p3"]["label"], "npm dev")
+        self.assertEqual(self.client.panes["p3"]["label"], "watcher")
 
     def test_user_rename_after_plugin_rename_is_kept(self):
         self.daemon.tick(100.0)
@@ -95,7 +96,25 @@ class DaemonTest(unittest.TestCase):
         self.daemon.handle({"type": "pane_updated", "pane": dict(self.client.panes["p1"], terminal_title_stripped="Other")})
         self.daemon.tick(110.0)
         self.assertEqual(self.client.tabs["t1"]["label"], "mine")
-        self.assertEqual(self.client.panes["p1"]["label"], "other")
+        self.assertEqual(self.client.panes["p1"]["label"], "mine")
+        self.assertEqual(self.client.panes["p2"]["label"], "api")
+
+    def test_pane_named_by_hand_is_kept_in_a_tab_named_by_hand(self):
+        self.client.panes["p3"]["label"] = "logs"
+        self.daemon.snapshot()
+        self.daemon.tick(100.0)
+        self.assertEqual(self.client.panes["p3"]["label"], "logs")
+
+    def test_tab_label_moves_to_the_new_first_pane(self):
+        self.daemon.tick(100.0)
+        self.client.tabs["t1"]["label"] = "mine"
+        self.daemon.handle({"type": "tab_renamed", "tab_id": "t1", "label": "mine"})
+        self.daemon.tick(110.0)
+        del self.client.panes["p1"]
+        self.client.layouts["t1"] = ["p2"]
+        self.daemon.handle({"type": "pane_closed", "pane_id": "p1"})
+        self.daemon.tick(120.0)
+        self.assertEqual(self.client.panes["p2"]["label"], "mine")
 
     def test_debounce_suppresses_second_rename_within_2s(self):
         self.daemon.tick(100.0)
@@ -138,7 +157,7 @@ class DaemonTest(unittest.TestCase):
         self.daemon.handle({"type": "tab_closed", "tab_id": "t1"})
         self.assertIsNone(self.own.recorded("pane", "p1"))
         self.assertIsNone(self.own.recorded("pane", "p2"))
-        self.assertEqual(self.own.recorded("pane", "p3"), "npm dev")
+        self.assertEqual(self.own.recorded("pane", "p3"), "watcher")
 
     def test_workspace_close_forgets_its_tabs_and_panes(self):
         # herdr sends no tab_closed or pane_closed for a closed workspace.
@@ -157,7 +176,7 @@ class DaemonTest(unittest.TestCase):
         self.assertEqual(self.client.polls, ["p3"])
         self.assertIsNone(self.own.recorded("pane", "p2"))
         self.assertIsNone(self.own.recorded("tab", "t1"))
-        self.assertEqual(self.own.recorded("pane", "p3"), "npm dev")
+        self.assertEqual(self.own.recorded("pane", "p3"), "watcher")
 
     def test_pane_herdr_no_longer_has_is_polled_once_then_forgotten(self):
         self.daemon.tick(100.0)
@@ -194,6 +213,125 @@ class DaemonTest(unittest.TestCase):
         self.daemon.reload()
         self.daemon.tick(110.0)
         self.assertEqual(self.client.tabs["t2"]["label"], "npm dev")
+        self.assertEqual(self.client.panes["p3"]["label"], "npm dev")
+
+
+class ModelNamesTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.own = Ownership.load(os.path.join(self.dir.name, "labels.json"))
+        self.session = {"agent": "claude", "kind": "id", "value": "abc"}
+        self.client = FakeClient(
+            panes=[
+                {"pane_id": "p1", "tab_id": "t1", "agent": "claude", "foreground_cwd": "/src/api",
+                 "terminal_title_stripped": "Fix the queue", "agent_session": self.session},
+                {"pane_id": "p2", "tab_id": "t1", "foreground_cwd": "/src/api"},
+            ],
+            tabs=[{"tab_id": "t1", "label": "1"}],
+            layouts={"t1": ["p1", "p2"]},
+        )
+        self.calls = []
+        self.replies = {"Fix the queue": "queue-fix", "Ship the release": "release"}
+        self.labeler = self.make_labeler()
+        self.daemon = Daemon(self.client, self.own, log=lambda line: None, labeler=self.labeler)
+        self.daemon.snapshot()
+
+    def make_labeler(self):
+        return Labeler(os.path.join(self.dir.name, "names.json"), write=self.write,
+                       log=lambda line: None, threaded=False)
+
+    def write(self, project, title, session):
+        self.calls.append((project, title, session))
+        if title not in self.replies:
+            raise RuntimeError("offline")
+        return self.replies[title]
+
+    def retitle(self, title):
+        self.daemon.handle({"type": "pane_updated", "pane": dict(self.client.panes["p1"], terminal_title_stripped=title)})
+
+    def test_rules_name_the_pane_until_the_model_answers(self):
+        self.daemon.tick(100.0)
+        self.assertEqual(self.client.panes["p1"]["label"], "fix queue")
+        self.labeler.drain()
+        self.daemon.tick(103.0)
+        self.assertEqual(self.calls, [("api", "Fix the queue", self.session)])
+        self.assertEqual(self.client.panes["p1"]["label"], "queue-fix")
+        self.assertEqual(self.client.tabs["t1"]["label"], "queue-fix")
+        self.assertEqual(self.client.panes["p2"]["label"], "api")
+
+    def test_new_title_keeps_the_old_label_until_its_own_arrives(self):
+        self.daemon.tick(100.0)
+        self.labeler.drain()
+        self.daemon.tick(103.0)
+        self.retitle("Ship the release")
+        self.daemon.tick(106.0)
+        self.assertEqual(self.client.panes["p1"]["label"], "queue-fix")
+        self.labeler.drain()
+        self.daemon.tick(109.0)
+        self.assertEqual(self.client.panes["p1"]["label"], "release")
+        self.assertEqual(self.client.tabs["t1"]["label"], "release")
+
+    def test_failed_call_falls_back_to_the_rules(self):
+        self.daemon.tick(100.0)
+        self.labeler.drain()
+        self.daemon.tick(103.0)
+        self.retitle("Tidy the logs")
+        self.daemon.tick(106.0)
+        self.labeler.drain()
+        self.daemon.tick(109.0)
+        self.assertEqual(self.client.panes["p1"]["label"], "tidy logs")
+        self.assertEqual(self.client.tabs["t1"]["label"], "tidy logs")
+
+    def test_generic_title_is_not_sent_to_the_model(self):
+        self.client.panes["p1"]["terminal_title_stripped"] = "Claude Code"
+        self.daemon.snapshot()
+        self.daemon.tick(100.0)
+        self.labeler.drain()
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.client.panes["p1"]["label"], "claude · api")
+
+    def test_names_set_by_hand_are_not_sent_to_the_model(self):
+        self.client.panes["p1"]["label"] = "mine"
+        self.client.tabs["t1"]["label"] = "also mine"
+        self.daemon.snapshot()
+        self.daemon.tick(100.0)
+        self.labeler.drain()
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.client.panes["p1"]["label"], "mine")
+
+    def test_saved_label_is_used_after_a_restart_without_asking(self):
+        self.daemon.tick(100.0)
+        self.labeler.drain()
+        self.daemon.tick(103.0)
+        self.labeler = self.make_labeler()
+        self.daemon = Daemon(self.client, self.own, log=lambda line: None, labeler=self.labeler)
+        self.daemon.snapshot()
+        before = list(self.client.renames)
+        self.daemon.tick(200.0)
+        self.labeler.drain()
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.client.renames, before)
+
+    def test_closed_pane_is_forgotten(self):
+        self.daemon.tick(100.0)
+        self.labeler.drain()
+        self.daemon.tick(103.0)
+        self.daemon.handle({"type": "pane_closed", "pane_id": "p1"})
+        self.assertIsNone(self.labeler.label("p1", "Fix the queue"))
+
+    def test_moved_pane_keeps_its_label(self):
+        self.daemon.tick(100.0)
+        self.labeler.drain()
+        self.daemon.tick(103.0)
+        moved = dict(self.client.panes.pop("p1"), pane_id="p9", tab_id="t1")
+        self.client.panes["p9"] = moved
+        self.client.layouts["t1"] = ["p9", "p2"]
+        self.daemon.handle({"type": "pane_moved", "previous_pane_id": "p1", "previous_tab_id": "t1", "pane": dict(moved)})
+        self.daemon.tick(110.0)
+        self.labeler.drain()
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.labeler.label("p9", "Fix the queue"), "queue-fix")
 
 
 class ReadEventsTest(unittest.TestCase):

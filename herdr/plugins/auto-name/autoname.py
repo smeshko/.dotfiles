@@ -10,7 +10,8 @@ Subcommands:
 
 Events and shell polls only mark panes and tabs dirty; a 1s tick names them and
 renames at most once per 2s per target. Ownership (ownership.py) decides what may
-be renamed, so labels set by hand are left alone.
+be renamed, so labels set by hand are left alone. An agent pane with a session
+title gets its name from a model (labeler.py), which answers some ticks later.
 """
 import fcntl
 import json
@@ -20,7 +21,8 @@ import socket
 import sys
 import time
 
-from naming import pane_name
+from labeler import Labeler, write_label
+from naming import folder_name, pane_cwd, pane_name, session_title
 from ownership import Ownership
 
 def session_state_dir(base, sock):
@@ -107,10 +109,12 @@ class Client:
 
 
 class Daemon:
-    def __init__(self, client, ownership, log=log):
+    def __init__(self, client, ownership, log=log, labeler=None):
         self.client = client
         self.own = ownership
         self.log = log
+        self.labeler = labeler  # None: agent panes are named by naming.py alone
+        self.now = 0.0
         self.panes = {}
         self.tabs = {}
         self.procs = {}
@@ -127,6 +131,8 @@ class Daemon:
             self.own.forget("tab", tab_id)
         for pane_id in self.own.ids("pane") - set(self.panes):
             self.own.forget("pane", pane_id)
+        if self.labeler:
+            self.labeler.keep(self.panes)
         self.dirty_panes = set(self.panes)
         self.dirty_tabs = set(self.tabs)
         self.log(f"startup: {len(self.tabs)} tabs, {len(self.panes)} panes")
@@ -140,24 +146,37 @@ class Daemon:
                 if self.own.recorded(kind, id_) != before[kind].get(id_):
                     dirty.add(id_)
                     self.renamed.pop((kind, id_), None)
+                    if kind == "tab":
+                        self.mark_tab_panes(id_)
 
     def mark_pane(self, pane):
         self.panes[pane["pane_id"]] = pane
         self.dirty_panes.add(pane["pane_id"])
 
+    def mark_tab_panes(self, tab_id):
+        """Revisit the tab's panes: which of them carries the tab's own label may have changed."""
+        self.dirty_panes.update(p for p, info in self.panes.items() if info.get("tab_id") == tab_id)
+
     def handle(self, event):
         kind = event.get("type")
-        if kind in ("pane_created", "pane_updated"):
+        if kind == "pane_created":
+            self.mark_pane(event["pane"])
+            self.mark_tab_panes(event["pane"].get("tab_id"))
+        elif kind == "pane_updated":
             self.mark_pane(event["pane"])
         elif kind == "pane_moved":
             old, pane = event["previous_pane_id"], event["pane"]
             old_label = self.own.recorded("pane", old)
+            if self.labeler:
+                self.labeler.move(old, pane["pane_id"])
             self.drop_pane(old)
             if old_label is not None:
                 self.own.record("pane", pane["pane_id"], old_label)
             self.dirty_tabs.add(event["previous_tab_id"])
             self.mark_pane(pane)
             self.dirty_tabs.add(pane["tab_id"])
+            self.mark_tab_panes(event["previous_tab_id"])
+            self.mark_tab_panes(pane["tab_id"])
         elif kind == "pane_agent_detected":
             self.mark_pane(self.client.get_pane(event["pane_id"]))
         elif kind == "pane_closed":
@@ -168,6 +187,7 @@ class Daemon:
         elif kind == "tab_renamed":
             self.tabs.setdefault(event["tab_id"], {"tab_id": event["tab_id"]})["label"] = event["label"]
             self.dirty_tabs.add(event["tab_id"])
+            self.mark_tab_panes(event["tab_id"])
         elif kind == "tab_closed":
             self.drop_tab(event["tab_id"])
         elif kind == "workspace_closed":
@@ -182,6 +202,7 @@ class Daemon:
         self.drop_pane(pane_id)
         if tab_id in self.tabs:
             self.dirty_tabs.add(tab_id)
+            self.mark_tab_panes(tab_id)
 
     def drop_tab(self, tab_id):
         # Its panes close with it, without pane_closed events.
@@ -196,8 +217,13 @@ class Daemon:
             table.pop(pane_id, None)
         self.dirty_panes.discard(pane_id)
         self.own.forget("pane", pane_id)
+        if self.labeler:
+            self.labeler.forget(pane_id)
 
     def tick(self, now):
+        self.now = now
+        if self.labeler:
+            self.dirty_panes.update(p for p in self.labeler.collect(now) if p in self.panes)
         self.poll_shells(now)
         for pane_id in list(self.dirty_panes):
             if self.name_pane(pane_id, now):
@@ -207,6 +233,8 @@ class Daemon:
                 self.dirty_tabs.discard(tab_id)
         if self.own.changed:
             self.own.save()
+        if self.labeler:
+            self.labeler.save()
 
     def poll_shells(self, now):
         for pane_id, pane in list(self.panes.items()):
@@ -232,10 +260,26 @@ class Daemon:
     def compute(self, pane_id):
         pane = self.panes[pane_id]
         name = pane_name(pane, None if pane.get("agent") else self.procs.get(pane_id))
+        if self.labeler and pane.get("agent"):
+            name = self.model_name(pane_id, pane) or name
         if name != self.names.get(pane_id) and pane.get("tab_id") in self.tabs:
             self.dirty_tabs.add(pane["tab_id"])
         self.names[pane_id] = name
         return name
+
+    def model_name(self, pane_id, pane):
+        """The model's label for the agent's session; the pane's present name while it is being written."""
+        title = session_title(pane)
+        if not title:
+            return None
+        label = self.labeler.label(pane_id, title)
+        if label:
+            return label
+        tab = self.tabs.get(pane.get("tab_id"), {})
+        # Asked only when the answer can be shown: on the pane or on its tab.
+        if self.own.owns_pane(pane_id, pane.get("label")) or self.own.owns_tab(tab.get("tab_id"), tab.get("label")):
+            self.labeler.ask(pane_id, title, folder_name(pane_cwd(pane)), pane.get("agent_session"), self.now)
+        return self.names.get(pane_id) if self.labeler.waiting(pane_id, title) else None
 
     def name_pane(self, pane_id, now):
         """Rename the pane if it is owned and stale; False to retry next tick."""
@@ -244,6 +288,12 @@ class Daemon:
         pane = self.panes[pane_id]
         name = self.compute(pane_id)
         label = pane.get("label")
+        tab = self.tabs.get(pane.get("tab_id"))
+        if (tab and tab.get("label") and not self.own.owns_tab(tab["tab_id"], tab["label"])
+                and self.first_pane(tab["tab_id"]) == pane_id):
+            # A tab named by hand names its first pane, so the navigator, which
+            # lists panes, shows the name the tab bar shows.
+            name = tab["label"]
         if not self.own.owns_pane(pane_id, label) or name == label:
             return True
         return self.rename("pane", pane_id, label, name, now, self.client.rename_pane,
@@ -256,14 +306,7 @@ class Daemon:
         label = tab.get("label")
         if not self.own.owns_tab(tab_id, label):
             return True
-        member = next((p for p, info in self.panes.items() if info.get("tab_id") == tab_id), None)
-        if member is None:
-            return True
-        try:
-            first = self.client.layout(member)[0]["pane_id"]
-        except Exception as exc:
-            self.log(f"layout {tab_id}: {exc}")
-            return True
+        first = self.first_pane(tab_id)
         if first not in self.panes:
             return True
         name = self.names.get(first) or self.compute(first)
@@ -271,6 +314,17 @@ class Daemon:
             return True
         return self.rename("tab", tab_id, label, name, now, self.client.rename_tab,
                            lambda: tab.__setitem__("label", name))
+
+    def first_pane(self, tab_id):
+        """The tab's first pane in layout order, or None when it cannot be told."""
+        members = [p for p, info in self.panes.items() if info.get("tab_id") == tab_id]
+        if len(members) < 2:
+            return members[0] if members else None
+        try:
+            return self.client.layout(members[0])[0]["pane_id"]
+        except Exception as exc:
+            self.log(f"layout {tab_id}: {exc}")
+            return None
 
     def rename(self, kind, id_, label, name, now, send, apply):
         if now - self.renamed.get((kind, id_), -DEBOUNCE) < DEBOUNCE:
@@ -367,7 +421,9 @@ def run():
     signal.signal(signal.SIGTERM, lambda *_: flags.__setitem__("stop", True))
     signal.signal(signal.SIGHUP, lambda *_: flags.__setitem__("reload", True))
     own = Ownership.load(state_path("labels.json"))
-    daemon = Daemon(Client(), own)
+    labeler = Labeler(state_path("names.json"), log=log,
+                      write=lambda *job: write_label(*job, cwd=STATE_DIR))
+    daemon = Daemon(Client(), own, labeler=labeler)
     log(f"started pid {os.getpid()}")
     try:
         events = subscribe()
@@ -393,6 +449,7 @@ def run():
         log(f"stopping: {exc}")
     finally:
         own.save()
+        labeler.save()
     return 0
 
 
