@@ -9,7 +9,7 @@
       "mcp__pencil"
     ]
   },
-  "model": "opus",
+  "model": "fable",
   "hooks": {
     "PreToolUse": [
       {
